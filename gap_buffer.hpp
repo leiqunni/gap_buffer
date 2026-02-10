@@ -37,14 +37,16 @@ protected:  // privateからprotectedに変更
     public:
         buffer_guard(Allocator& alloc, T* buf, size_t cap) 
             : alloc_(alloc), buffer_(buf), capacity_(cap), constructed_count_(0) {}
+	buffer_guard(const buffer_guard&) = delete;
+	buffer_guard& operator=(const buffer_guard&) = delete;
         
         ~buffer_guard() {
             if (buffer_) {
                 // Destroy constructed elements
                 for (size_t i = 0; i < constructed_count_; ++i) {
-                    alloc_.destroy(buffer_ + i);
+                    std::allocator_traits<Allocator>::destroy(alloc_, buffer_ + i);
                 }
-                alloc_.deallocate(buffer_, capacity_);
+                std::allocator_traits<Allocator>::deallocate(alloc_, buffer_, capacity_);
             }
         }
         
@@ -87,15 +89,15 @@ protected:  // privateからprotectedに変更
             // Copy elements before gap
             size_t before_gap = gap_start;
             for (size_t i = 0; i < before_gap; ++i) {
-                alloc.construct(new_buffer + i, std::move_if_noexcept(buffer[i]));
+                std::allocator_traits<Allocator>::construct(alloc, new_buffer + i, std::move_if_noexcept(buffer[i]));
                 guard.increment_constructed();
             }
             
             // Copy elements after gap
             size_t after_gap = buffer_size - gap_end;
             for (size_t i = 0; i < after_gap; ++i) {
-                alloc.construct(new_buffer + before_gap + i, 
-                               std::move_if_noexcept(buffer[gap_end + i]));
+                std::allocator_traits<Allocator>::construct(alloc, new_buffer + before_gap + i, 
+                                                            std::move_if_noexcept(buffer[gap_end + i]));
                 guard.increment_constructed();
             }
         }
@@ -103,10 +105,10 @@ protected:  // privateからprotectedに変更
         // Destroy old buffer
         if (buffer) {
             for (size_t i = 0; i < gap_start; ++i)
-                alloc.destroy(buffer + i);
+                std::allocator_traits<Allocator>::destroy(alloc, buffer + i);
             for (size_t i = gap_end; i < buffer_size; ++i)
-                alloc.destroy(buffer + i);
-            alloc.deallocate(buffer, buffer_size);
+                std::allocator_traits<Allocator>::destroy(alloc, buffer + i);
+            std::allocator_traits<Allocator>::deallocate(alloc, buffer, buffer_size);
         }
         
         buffer = guard.get();
@@ -259,25 +261,25 @@ public:
     using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
     // Constructors
-    gap_buffer() : buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {}
+    gap_buffer() : alloc(), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {}
     
-    explicit gap_buffer(const Allocator& alloc) 
-        : alloc(alloc), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {}
+    explicit gap_buffer(const Allocator& alloc_) 
+        : alloc(alloc_), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {}
     
-    gap_buffer(size_type count, const T& value, const Allocator& alloc = Allocator())
-        : alloc(alloc), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {
+    gap_buffer(size_type count, const T& value, const Allocator& alloc_ = Allocator())
+        : alloc(alloc_), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {
         assign(count, value);
     }
     
-    explicit gap_buffer(size_type count, const Allocator& alloc = Allocator())
-        : alloc(alloc), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {
+    explicit gap_buffer(size_type count, const Allocator& alloc_ = Allocator())
+        : alloc(alloc_), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {
         resize(count);
     }
     
     template <typename InputIt, typename = 
               std::enable_if_t<!std::is_integral<InputIt>::value>>
-    gap_buffer(InputIt first, InputIt last, const Allocator& alloc = Allocator())
-        : alloc(alloc), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {
+    gap_buffer(InputIt first, InputIt last, const Allocator& alloc_ = Allocator())
+        : alloc(alloc_), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {
         assign(first, last);
     }
     
@@ -296,8 +298,8 @@ public:
         other.buffer_size = 0;
     }
     
-    gap_buffer(std::initializer_list<T> init, const Allocator& alloc = Allocator())
-        : alloc(alloc), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {
+    gap_buffer(std::initializer_list<T> init, const Allocator& alloc_ = Allocator())
+        : alloc(alloc_), buffer(nullptr), gap_start(0), gap_end(0), buffer_size(0) {
         assign(init);
     }
     
@@ -353,7 +355,7 @@ public:
             }
             
             for (size_t i = 0; i < count; ++i) {
-                alloc.construct(buffer + i, value);
+                std::allocator_traits<Allocator>::construct(alloc, buffer + i, value);
             }
             
             gap_start = count;
@@ -529,10 +531,10 @@ public:
     void clear() noexcept {
         if (buffer) {
             for (size_t i = 0; i < gap_start; ++i) {
-                alloc.destroy(buffer + i);
+                std::allocator_traits<Allocator>::destroy(alloc, buffer + i);
             }
             for (size_t i = gap_end; i < buffer_size; ++i) {
-                alloc.destroy(buffer + i);
+                std::allocator_traits<Allocator>::destroy(alloc, buffer + i);
             }
         }
         gap_start = 0;
@@ -547,7 +549,7 @@ public:
             grow();
         }
         
-        alloc.construct(buffer + gap_start, value);
+        std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, value);
         size_t old_gap_start = gap_start;
         ++gap_start;
         
@@ -562,7 +564,7 @@ public:
             grow();
         }
         
-        alloc.construct(buffer + gap_start, std::move(value));
+        std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, std::move(value));
         size_t old_gap_start = gap_start;
         ++gap_start;
         
@@ -583,7 +585,7 @@ public:
         
         size_t old_gap_start = gap_start;
         for (size_t i = 0; i < count; ++i) {
-            alloc.construct(buffer + gap_start, value);
+            std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, value);
             ++gap_start;
         }
         
@@ -607,7 +609,7 @@ public:
         
         size_t old_gap_start = gap_start;
         for (auto it = first; it != last; ++it) {
-            alloc.construct(buffer + gap_start, *it);
+            std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, *it);
             ++gap_start;
         }
         
@@ -627,7 +629,7 @@ public:
             grow();
         }
         
-        alloc.construct(buffer + gap_start, std::forward<Args>(args)...);
+        std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, std::forward<Args>(args)...);
         size_t old_gap_start = gap_start;
         ++gap_start;
         
@@ -649,7 +651,7 @@ public:
         move_gap(position);
         
         for (size_t i = 0; i < count && gap_end < buffer_size; ++i) {
-            alloc.destroy(buffer + gap_end);
+            std::allocator_traits<Allocator>::destroy(alloc, buffer + gap_end);
             ++gap_end;
         }
         
@@ -663,7 +665,7 @@ public:
             grow();
         }
         
-        alloc.construct(buffer + gap_start, value);
+        std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, value);
         ++gap_start;
     }
     
@@ -674,7 +676,7 @@ public:
             grow();
         }
         
-        alloc.construct(buffer + gap_start, std::move(value));
+        std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, std::move(value));
         ++gap_start;
     }
     
@@ -686,7 +688,7 @@ public:
             grow();
         }
         
-        alloc.construct(buffer + gap_start, std::forward<Args>(args)...);
+        std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, std::forward<Args>(args)...);
         ++gap_start;
         
         return buffer[gap_start - 1];
@@ -699,11 +701,11 @@ public:
         if (last_pos < gap_start) {
             // Element is before gap
             --gap_start;
-            alloc.destroy(buffer + gap_start);
+	    std::allocator_traits<Allocator>::destroy(alloc, buffer + gap_start);
         } else {
             // Element is after gap
             size_t real_pos = last_pos + (gap_end - gap_start);
-            alloc.destroy(buffer + real_pos);
+	    std::allocator_traits<Allocator>::destroy(alloc, buffer + real_pos);
             ++gap_end;
         }
     }
@@ -716,7 +718,7 @@ public:
             move_gap(current_size);
             
             for (size_t i = current_size; i < count; ++i) {
-                alloc.construct(buffer + gap_start, T());
+                std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, T());
                 ++gap_start;
             }
         } else if (count < current_size) {
@@ -738,7 +740,7 @@ public:
             move_gap(current_size);
             
             for (size_t i = current_size; i < count; ++i) {
-                alloc.construct(buffer + gap_start, value);
+                std::allocator_traits<Allocator>::construct(alloc, buffer + gap_start, value);
                 ++gap_start;
             }
         } else if (count < current_size) {
@@ -867,10 +869,10 @@ public:
     };
     
     // Constructors
-    text_editor_buffer() : gap_buffer<char>(), cursor_pos(0), line_cache_valid(false) {}
+    text_editor_buffer() : gap_buffer<char>(), cursor_pos(0), line_starts(), line_cache_valid(false) {}
     
     explicit text_editor_buffer(const std::string& text) 
-        : gap_buffer<char>(text.begin(), text.end()), cursor_pos(0), line_cache_valid(false) {}
+        : gap_buffer<char>(text.begin(), text.end()), cursor_pos(0), line_starts(), line_cache_valid(false) {}
     
     // Cursor position management
     size_t get_cursor_position() const noexcept {
